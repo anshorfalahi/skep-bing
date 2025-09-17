@@ -1,4 +1,3 @@
-const cheerio = require('cheerio');
 const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer');
@@ -17,25 +16,36 @@ const BASE_URL = "https://www.bing.com";
 const CREATE_URL = BASE_URL + "/images/create";
 
 async function downloadImage(url, filepath, cookieString) {
-    try {
-        const response = await fetch(url, {
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-                'Cookie': cookieString
+    let attempts = 0;
+    const maxRetries = 3;
+    while (attempts < maxRetries) {
+        try {
+            const response = await fetch(url, {
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+                    'Cookie': cookieString
+                }
+            });
+            if (!response.ok) {
+                throw new Error(`Status ${response.status}`);
             }
-        });
-        if (!response.ok) {
-            throw new Error(`[✘] Gagal download: Status ${response.status} untuk ${url}`);
+            const fileStream = fs.createWriteStream(filepath);
+            await new Promise((resolve, reject) => {
+                response.body.pipe(fileStream);
+                response.body.on("error", reject);
+                fileStream.on("finish", resolve);
+            });
+            console.log(`[✔] Tersimpan: ${filepath}`);
+            return;
+        } catch (error) {
+            attempts++;
+            console.error(`[!] Gagal attempt ${attempts} untuk ${url}: ${error.message}`);
+            if (attempts >= maxRetries) {
+                console.error(`[✘] Gagal mendownload ${url} setelah ${maxRetries} percobaan.`);
+                break;
+            }
+            await new Promise(resolve => setTimeout(resolve, 1000 * attempts));
         }
-        const fileStream = fs.createWriteStream(filepath);
-        await new Promise((resolve, reject) => {
-            response.body.pipe(fileStream);
-            response.body.on("error", reject);
-            fileStream.on("finish", resolve);
-        });
-        console.log(`[✔] Tersimpan: ${filepath}`);
-    } catch (error) {
-        console.error(error.message);
     }
 }
 
@@ -105,27 +115,38 @@ async function createImages(prompt, model, aspect, quantity) {
         throw new Error("[!] Tidak menemukan gambar setelah menunggu. Cek debug_step2_js.html dan debug_puppeteer_timeout.png");
     }
 
-    await browser.close();
+    console.log("[*] Menganalisis hasil HTML...");
 
-    const $ = cheerio.load(finalHtml);
-    const results = [];
-
-    $("img.mimg").each((i, el) => {
-        const src = $(el).attr('src');
-        if (src) {
-            const cleanUrl = src.split('?')[0];
-            if (!results.includes(cleanUrl)) {
-                results.push(cleanUrl);
+    const imageUrls = await page.evaluate(() => {
+        const links = Array.from(document.querySelectorAll('#gir_async .imgri-inner-container > a'));
+        const urls = new Set();
+        links.forEach(link => {
+            const mAttr = link.getAttribute('m');
+            if (mAttr) {
+                try {
+                    const mData = JSON.parse(mAttr);
+                    if (mData && mData.CustomData) {
+                        const customData = JSON.parse(mData.CustomData);
+                        if (customData && customData.MediaUrl) {
+                            const cleanUrl = customData.MediaUrl.split('?')[0];
+                            urls.add(cleanUrl);
+                        }
+                    }
+                } catch (e) {
+                    // Abaikan error parsing, lanjutkan ke link berikutnya
+                }
             }
-        }
+        });
+        return Array.from(urls);
     });
 
-    if (results.length > 0) {
+    await browser.close();
+
+    if (imageUrls.length > 0) {
         console.log(`[✔] Ekstraksi URL berhasil.`);
-        return results.slice(0, quantity);
+        return imageUrls.slice(0, quantity);
     }
 
-    fs.writeFileSync('debug_step2_js.html', finalHtml);
     throw new Error("[!] Tidak menemukan URL gambar di dalam HTML. Cek debug_step2_js.html");
 }
 
