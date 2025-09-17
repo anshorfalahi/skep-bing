@@ -137,3 +137,9 @@ dist
 # Vite logs files
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
+
+# Project-specific ignores
+package-lock.json
+debug_*.html
+debug_*.png
+hasil_gambar_js_parser/
