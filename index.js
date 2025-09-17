@@ -68,6 +68,13 @@ async function createImages(prompt, model, aspect, quantity) {
     console.log(`[*] Navigasi ke halaman pembuatan...`);
     await page.goto(CREATE_URL, { waitUntil: 'networkidle0', timeout: 60000 });
 
+    if (model === 'dalle') {
+        console.log("[*] Memilih model DALL-E 3...");
+        await page.click('#model_type_wrapper');
+        await page.waitForSelector('#m_opts_drop[aria-expanded="true"]');
+        await page.click('#m_opts_dalle');
+    }
+
     console.log("[*] Mengetik prompt...");
     await page.type('#gi_form_q', prompt, { delay: 100 });
 
