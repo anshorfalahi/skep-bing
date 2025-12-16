@@ -81,29 +81,36 @@ async function createImages(prompt, model, aspect, quantity) {
     // --- Model Selection Logic (Updated) ---
     console.log(`[*] Mengatur model ke: ${model}...`);
     try {
+        // Ensure page is ready
+        await page.waitForSelector('#create_btn_c', { timeout: 15000 });
+
         // 1. Buka modal pengaturan
-        await page.waitForSelector('#gicopt', { timeout: 5000 });
+        await page.waitForSelector('#gicopt', { timeout: 15000 });
         await page.click('#gicopt');
 
         // 2. Tunggu modal muncul
-        await page.waitForSelector('#gicod_cont', { visible: true, timeout: 5000 });
+        await page.waitForSelector('#gicod_cont', { visible: true, timeout: 10000 });
 
         // 3. Tentukan selector tab berdasarkan model
         let modelTabSelector = '';
         const m = model.toLowerCase().replace(/[^a-z0-9]/g, ''); // normalize: "dall-e 3" -> "dalle3", "mai-image-1" -> "maiimage1"
 
+        let effectiveQuantity = quantity;
+
         if (m.includes('dalle')) {
             modelTabSelector = '#mdl_tab_dalle';
         } else if (m.includes('mai') || m.includes('image')) { // Matches mai-image-1, maiimage1
             modelTabSelector = '#mdl_tab_maiimage1';
+            effectiveQuantity = 1;
         } else if (m.includes('gpt')) { // Matches gpt-4o, gpt4o
             modelTabSelector = '#mdl_tab_gpt4o';
+            effectiveQuantity = 1;
         }
 
         if (modelTabSelector) {
             console.log(`[*] Klik tab: ${modelTabSelector}`);
             // Pastikan elemen ada sebelum diklik
-            await page.waitForSelector(modelTabSelector, { visible: true, timeout: 3000 });
+            await page.waitForSelector(modelTabSelector, { visible: true, timeout: 5000 });
             await page.click(modelTabSelector);
         } else {
             console.warn(`[!] Model '${model}' tidak dikenali. Menggunakan default.`);
@@ -114,7 +121,13 @@ async function createImages(prompt, model, aspect, quantity) {
         await page.click('#gicod_done');
 
         // Tunggu sebentar agar modal tertutup dan setting diaplikasikan
-        await new Promise(r => setTimeout(r, 1000));
+        await new Promise(r => setTimeout(r, 1500));
+
+        // Update quantity used for extraction
+        if (effectiveQuantity !== quantity) {
+            console.log(`[*] Kuantitas disesuaikan menjadi ${effectiveQuantity} untuk model ${model}`);
+            quantity = effectiveQuantity;
+        }
 
     } catch (err) {
         console.error(`[!] Gagal memilih model: ${err.message}`);
