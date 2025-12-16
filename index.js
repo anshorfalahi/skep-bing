@@ -162,14 +162,20 @@ async function createImages(prompt, model, aspect) {
 
     let finalHtml = "";
     try {
+        // Set timeout berdasarkan model
+        // GPT-4o bisa memakan waktu 3-5 menit, jadi kita set 6 menit (360000ms) untuk aman
+        const isGpt = m.includes('gpt');
+        const timeoutVal = isGpt ? 360000 : 120000;
+        console.log(`[*] Menunggu hasil dengan timeout ${timeoutVal / 1000} detik...`);
+
         console.log("[*] Menunggu selector '#gir_async' muncul...");
-        await page.waitForSelector('#gir_async', { timeout: 120000 });
+        await page.waitForSelector('#gir_async', { timeout: timeoutVal });
 
         console.log("[*] Menunggu gambar di dalam '#gir_async'...");
         await page.waitForFunction(() => {
             const container = document.querySelector('#gir_async');
             return container && container.querySelectorAll('img.mimg').length >= 1;
-        }, { timeout: 120000 });
+        }, { timeout: timeoutVal });
 
         finalHtml = await page.content();
     } catch (e) {
@@ -197,7 +203,7 @@ async function createImages(prompt, model, aspect) {
                             let cleanUrl = customData.MediaUrl.split('?')[0];
                             // Ensure URL is absolute
                             if (cleanUrl.startsWith('/')) {
-                                cleanUrl = new URL(cleanUrl, window.location.origin).href;
+                                cleanUrl = new URL(cleanUrl, 'https://www.bing.com').href;
                             }
                             urls.add(cleanUrl);
                         }
