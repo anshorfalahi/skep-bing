@@ -78,11 +78,54 @@ async function createImages(prompt, model, aspect, quantity) {
     console.log(`[*] Navigasi ke halaman pembuatan...`);
     await page.goto(CREATE_URL, { waitUntil: 'networkidle0', timeout: 60000 });
 
-    if (model === 'dalle') {
-        console.log("[*] Memilih model DALL-E 3...");
-        await page.click('#model_type_wrapper');
-        await page.waitForSelector('#m_opts_drop[aria-expanded="true"]');
-        await page.click('#m_opts_dalle');
+    // Buka pengaturan model
+    console.log("[*] Membuka pengaturan model...");
+    try {
+        await page.waitForSelector('#gicopt', { timeout: 10000 });
+        await page.click('#gicopt');
+
+        await page.waitForSelector('#gicod_cont', { timeout: 10000 });
+
+        // Pilih Model
+        let modelSelector;
+        const m = model.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+        if (m.includes('mai')) {
+            modelSelector = '#mdl_tab_maiimage1';
+        } else if (m.includes('gpt4o')) {
+            modelSelector = '#mdl_tab_gpt4o';
+        } else {
+            // Default ke dalle
+            modelSelector = '#mdl_tab_dalle';
+        }
+
+        console.log(`[*] Memilih model ${model} (selector: ${modelSelector})...`);
+        if (await page.$(modelSelector)) {
+             await page.click(modelSelector);
+        } else {
+             console.warn(`[!] Selector model ${modelSelector} tidak ditemukan.`);
+        }
+
+        // Pilih Rasio Aspek
+        if (aspect) {
+             const ratioClass = `ratio-${aspect.replace(':', '-')}`;
+             const ratioSelector = `.aspect_ratio_option.${ratioClass}`;
+
+             console.log(`[*] Memilih rasio aspek ${aspect} (selector: ${ratioSelector})...`);
+             if (await page.$(ratioSelector)) {
+                  await page.click(ratioSelector);
+             } else {
+                  console.warn(`[!] Selector rasio ${ratioSelector} tidak ditemukan.`);
+             }
+        }
+
+        // Klik Selesai
+        console.log("[*] Menyimpan pengaturan...");
+        await page.click('#gicod_done');
+        await new Promise(r => setTimeout(r, 1000));
+
+    } catch (e) {
+        console.error(`[!] Gagal mengatur model/rasio: ${e.message}`);
     }
 
     console.log("[*] Mengetik prompt...");
