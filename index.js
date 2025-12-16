@@ -5,7 +5,7 @@ const fetch = require('node-fetch');
 
 // --- KONFIGURASI ---
 const PROMPT = "kucing imut lucu, ilustrasi digital";
-const MODEL = "dalle";
+const MODEL = "mai-image-1"; // Options: "dall-e 3", "mai-image-1", "gpt-4o"
 const ASPECT_RATIO = "1:1";
 const QUANTITY = 4;
 const OUTPUT_DIR = "hasil_gambar_js_parser";
@@ -78,12 +78,49 @@ async function createImages(prompt, model, aspect, quantity) {
     console.log(`[*] Navigasi ke halaman pembuatan...`);
     await page.goto(CREATE_URL, { waitUntil: 'networkidle0', timeout: 60000 });
 
-    if (model === 'dalle') {
-        console.log("[*] Memilih model DALL-E 3...");
-        await page.click('#model_type_wrapper');
-        await page.waitForSelector('#m_opts_drop[aria-expanded="true"]');
-        await page.click('#m_opts_dalle');
+    // --- Model Selection Logic (Updated) ---
+    console.log(`[*] Mengatur model ke: ${model}...`);
+    try {
+        // 1. Buka modal pengaturan
+        await page.waitForSelector('#gicopt', { timeout: 5000 });
+        await page.click('#gicopt');
+
+        // 2. Tunggu modal muncul
+        await page.waitForSelector('#gicod_cont', { visible: true, timeout: 5000 });
+
+        // 3. Tentukan selector tab berdasarkan model
+        let modelTabSelector = '';
+        const m = model.toLowerCase().replace(/[^a-z0-9]/g, ''); // normalize: "dall-e 3" -> "dalle3", "mai-image-1" -> "maiimage1"
+
+        if (m.includes('dalle')) {
+            modelTabSelector = '#mdl_tab_dalle';
+        } else if (m.includes('mai') || m.includes('image')) { // Matches mai-image-1, maiimage1
+            modelTabSelector = '#mdl_tab_maiimage1';
+        } else if (m.includes('gpt')) { // Matches gpt-4o, gpt4o
+            modelTabSelector = '#mdl_tab_gpt4o';
+        }
+
+        if (modelTabSelector) {
+            console.log(`[*] Klik tab: ${modelTabSelector}`);
+            // Pastikan elemen ada sebelum diklik
+            await page.waitForSelector(modelTabSelector, { visible: true, timeout: 3000 });
+            await page.click(modelTabSelector);
+        } else {
+            console.warn(`[!] Model '${model}' tidak dikenali. Menggunakan default.`);
+        }
+
+        // 4. Klik tombol Selesai/Done
+        await page.waitForSelector('#gicod_done', { visible: true });
+        await page.click('#gicod_done');
+
+        // Tunggu sebentar agar modal tertutup dan setting diaplikasikan
+        await new Promise(r => setTimeout(r, 1000));
+
+    } catch (err) {
+        console.error(`[!] Gagal memilih model: ${err.message}`);
+        // Kita lanjut saja, mungkin defaultnya sudah benar atau selector berubah lagi
     }
+    // ---------------------------------------
 
     console.log("[*] Mengetik prompt...");
     await page.type('#gi_form_q', prompt, { delay: 100 });
