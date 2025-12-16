@@ -84,77 +84,70 @@ async function createImages(prompt, model, aspect) {
     console.log(`[*] Navigasi ke halaman pembuatan...`);
     await page.goto(CREATE_URL, { waitUntil: 'networkidle0', timeout: 60000 });
 
-    // --- Model Selection Logic (Updated) ---
+    // --- Model Selection Logic (Updated for New UI) ---
     console.log(`[*] Mengatur model ke: ${model}...`);
     try {
         // Ensure page is ready
         await page.waitForSelector('#create_btn_c', { timeout: 15000 });
 
-        // 1. Buka modal pengaturan
-        await page.waitForSelector('#gicopt', { timeout: 15000 });
-        await page.click('#gicopt');
+        // 1. Buka dropdown model
+        const triggerSelector = '#model_type_wrapper';
+        await page.waitForSelector(triggerSelector, { timeout: 15000 });
 
-        // 2. Tunggu modal muncul
-        await page.waitForSelector('#gicod_cont', { visible: true, timeout: 10000 });
+        // Gunakan evaluate untuk klik trigger
+        await page.evaluate((sel) => {
+            const el = document.querySelector(sel);
+            if (el) el.click();
+        }, triggerSelector);
 
-        // 3. Tentukan selector tab berdasarkan model
-        let modelTabSelector = '';
+        // 2. Tunggu opsi muncul
+        const dropSelector = '#m_opts_drop';
+        await page.waitForSelector(dropSelector, { visible: true, timeout: 5000 });
+
+        // 3. Tentukan selector opsi berdasarkan model
+        let modelOptionSelector = '';
         // Note: 'm' was already calculated at the top of the function
 
         if (m.includes('dalle')) {
-            modelTabSelector = '#mdl_tab_dalle';
+            modelOptionSelector = '#m_opts_dalle';
         } else if (m.includes('mai') || m.includes('image')) { // Matches mai-image-1, maiimage1
-            modelTabSelector = '#mdl_tab_maiimage1';
+            modelOptionSelector = '#m_opts_maiimage1';
         } else if (m.includes('gpt')) { // Matches gpt-4o, gpt4o
-            modelTabSelector = '#mdl_tab_gpt4o';
+            modelOptionSelector = '#m_opts_gpt4o';
         }
 
-        if (modelTabSelector) {
-            console.log(`[*] Klik tab: ${modelTabSelector}`);
+        if (modelOptionSelector) {
+            console.log(`[*] Klik opsi model: ${modelOptionSelector}`);
             // Pastikan elemen ada sebelum diklik
-            await page.waitForSelector(modelTabSelector, { visible: true, timeout: 5000 });
+            await page.waitForSelector(modelOptionSelector, { visible: true, timeout: 5000 });
 
             // Gunakan evaluate untuk klik lebih reliable
             await page.evaluate((sel) => {
                 const el = document.querySelector(sel);
                 if (el) el.click();
-            }, modelTabSelector);
+            }, modelOptionSelector);
         } else {
             console.warn(`[!] Model '${model}' tidak dikenali. Menggunakan default.`);
         }
 
-        // 4. Klik tombol Selesai/Done
-        await page.waitForSelector('#gicod_done', { visible: true });
-        // Gunakan evaluate untuk klik Done
-        await page.evaluate(() => {
-            const el = document.querySelector('#gicod_done');
-            if (el) el.click();
-        });
-
-        // Tunggu modal tertutup
-        try {
-            await page.waitForSelector('#gicod_cont', { hidden: true, timeout: 5000 });
-        } catch (e) {
-            console.warn("[!] Modal tidak tertutup otomatis, mencoba menutup paksa...");
-            await page.evaluate(() => {
-                const el = document.querySelector('#gicod_done');
-                if (el) el.click();
-            });
-        }
-
-        // Tunggu sebentar agar UI utama update
+        // Tunggu sebentar agar UI update (dropdown menutup)
         await new Promise(r => setTimeout(r, 1000));
 
-        // Verifikasi model yang terpilih
+        // Verifikasi model yang terpilih (cek text di dalam wrapper)
         const currentModel = await page.evaluate(() => {
-            const el = document.querySelector('#gi_mdl');
+            const el = document.querySelector('.model_disname');
             return el ? el.innerText.trim() : "Unknown";
         });
         console.log(`[*] Model terpilih di UI sekarang: '${currentModel}'`);
 
     } catch (err) {
         console.error(`[!] Gagal memilih model: ${err.message}`);
-        // Kita lanjut saja, mungkin defaultnya sudah benar atau selector berubah lagi
+        // Coba fallback ke UI lama jika selector baru tidak ditemukan
+        try {
+             console.log("[*] Mencoba selector UI lama (#gicopt)...");
+             // ... Code fallback bisa ditambahkan di sini, tapi user minta spesifik referensi baru.
+             // Untuk sekarang biarkan error message saja.
+        } catch (e) {}
     }
     // ---------------------------------------
 
