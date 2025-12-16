@@ -113,17 +113,44 @@ async function createImages(prompt, model, aspect) {
             console.log(`[*] Klik tab: ${modelTabSelector}`);
             // Pastikan elemen ada sebelum diklik
             await page.waitForSelector(modelTabSelector, { visible: true, timeout: 5000 });
-            await page.click(modelTabSelector);
+
+            // Gunakan evaluate untuk klik lebih reliable
+            await page.evaluate((sel) => {
+                const el = document.querySelector(sel);
+                if (el) el.click();
+            }, modelTabSelector);
         } else {
             console.warn(`[!] Model '${model}' tidak dikenali. Menggunakan default.`);
         }
 
         // 4. Klik tombol Selesai/Done
         await page.waitForSelector('#gicod_done', { visible: true });
-        await page.click('#gicod_done');
+        // Gunakan evaluate untuk klik Done
+        await page.evaluate(() => {
+            const el = document.querySelector('#gicod_done');
+            if (el) el.click();
+        });
 
-        // Tunggu sebentar agar modal tertutup dan setting diaplikasikan
-        await new Promise(r => setTimeout(r, 1500));
+        // Tunggu modal tertutup
+        try {
+            await page.waitForSelector('#gicod_cont', { hidden: true, timeout: 5000 });
+        } catch (e) {
+            console.warn("[!] Modal tidak tertutup otomatis, mencoba menutup paksa...");
+            await page.evaluate(() => {
+                const el = document.querySelector('#gicod_done');
+                if (el) el.click();
+            });
+        }
+
+        // Tunggu sebentar agar UI utama update
+        await new Promise(r => setTimeout(r, 1000));
+
+        // Verifikasi model yang terpilih
+        const currentModel = await page.evaluate(() => {
+            const el = document.querySelector('#gi_mdl');
+            return el ? el.innerText.trim() : "Unknown";
+        });
+        console.log(`[*] Model terpilih di UI sekarang: '${currentModel}'`);
 
     } catch (err) {
         console.error(`[!] Gagal memilih model: ${err.message}`);
