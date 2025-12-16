@@ -7,7 +7,6 @@ const fetch = require('node-fetch');
 const PROMPT = "kucing imut lucu, ilustrasi digital";
 const MODEL = "mai-image-1"; // Options: "dall-e 3", "mai-image-1", "gpt-4o"
 const ASPECT_RATIO = "1:1";
-const QUANTITY = 4;
 const OUTPUT_DIR = "hasil_gambar_js_parser";
 const COOKIES_FILE = './cookies.json';
 // -------------------x
@@ -49,7 +48,14 @@ async function downloadImage(url, filepath, cookieString) {
     }
 }
 
-async function createImages(prompt, model, aspect, quantity) {
+async function createImages(prompt, model, aspect) {
+    let quantity = 4; // Default limit for DALL-E 3
+    // Adjust quantity based on model
+    const m = model.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (m.includes('mai') || m.includes('image') || m.includes('gpt')) {
+        quantity = 1;
+    }
+
     let cookies;
     try {
         const cookiesString = fs.readFileSync(COOKIES_FILE, 'utf-8');
@@ -93,18 +99,14 @@ async function createImages(prompt, model, aspect, quantity) {
 
         // 3. Tentukan selector tab berdasarkan model
         let modelTabSelector = '';
-        const m = model.toLowerCase().replace(/[^a-z0-9]/g, ''); // normalize: "dall-e 3" -> "dalle3", "mai-image-1" -> "maiimage1"
-
-        let effectiveQuantity = quantity;
+        // Note: 'm' was already calculated at the top of the function
 
         if (m.includes('dalle')) {
             modelTabSelector = '#mdl_tab_dalle';
         } else if (m.includes('mai') || m.includes('image')) { // Matches mai-image-1, maiimage1
             modelTabSelector = '#mdl_tab_maiimage1';
-            effectiveQuantity = 1;
         } else if (m.includes('gpt')) { // Matches gpt-4o, gpt4o
             modelTabSelector = '#mdl_tab_gpt4o';
-            effectiveQuantity = 1;
         }
 
         if (modelTabSelector) {
@@ -122,12 +124,6 @@ async function createImages(prompt, model, aspect, quantity) {
 
         // Tunggu sebentar agar modal tertutup dan setting diaplikasikan
         await new Promise(r => setTimeout(r, 1500));
-
-        // Update quantity used for extraction
-        if (effectiveQuantity !== quantity) {
-            console.log(`[*] Kuantitas disesuaikan menjadi ${effectiveQuantity} untuk model ${model}`);
-            quantity = effectiveQuantity;
-        }
 
     } catch (err) {
         console.error(`[!] Gagal memilih model: ${err.message}`);
@@ -202,7 +198,7 @@ async function createImages(prompt, model, aspect, quantity) {
 
 async function run() {
     try {
-        const urls = await createImages(PROMPT, MODEL, ASPECT_RATIO, QUANTITY);
+        const urls = await createImages(PROMPT, MODEL, ASPECT_RATIO);
         console.log(`\n[*] Ditemukan ${urls.length} gambar:`);
         urls.forEach(url => console.log(` -> ${url}`));
 
