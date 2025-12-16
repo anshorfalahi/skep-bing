@@ -194,7 +194,11 @@ async function createImages(prompt, model, aspect) {
                     if (mData && mData.CustomData) {
                         const customData = JSON.parse(mData.CustomData);
                         if (customData && customData.MediaUrl) {
-                            const cleanUrl = customData.MediaUrl.split('?')[0];
+                            let cleanUrl = customData.MediaUrl.split('?')[0];
+                            // Ensure URL is absolute
+                            if (cleanUrl.startsWith('/')) {
+                                cleanUrl = new URL(cleanUrl, window.location.origin).href;
+                            }
                             urls.add(cleanUrl);
                         }
                     }
