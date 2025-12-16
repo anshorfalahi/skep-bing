@@ -5,9 +5,8 @@ const fetch = require('node-fetch');
 
 // --- KONFIGURASI ---
 const PROMPT = "kucing imut lucu, ilustrasi digital";
-const MODEL = "dalle";
+const MODEL = "mai-image-1"; // Options: "dall-e 3", "mai-image-1", "gpt-4o"
 const ASPECT_RATIO = "1:1";
-const QUANTITY = 4;
 const OUTPUT_DIR = "hasil_gambar_js_parser";
 const COOKIES_FILE = './cookies.json';
 // -------------------x
@@ -49,7 +48,14 @@ async function downloadImage(url, filepath, cookieString) {
     }
 }
 
-async function createImages(prompt, model, aspect, quantity) {
+async function createImages(prompt, model, aspect) {
+    let quantity = 4; // Default limit for DALL-E 3
+    // Adjust quantity based on model
+    const m = model.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (m.includes('mai') || m.includes('image') || m.includes('gpt')) {
+        quantity = 1;
+    }
+
     let cookies;
     try {
         const cookiesString = fs.readFileSync(COOKIES_FILE, 'utf-8');
@@ -78,12 +84,72 @@ async function createImages(prompt, model, aspect, quantity) {
     console.log(`[*] Navigasi ke halaman pembuatan...`);
     await page.goto(CREATE_URL, { waitUntil: 'networkidle0', timeout: 60000 });
 
-    if (model === 'dalle') {
-        console.log("[*] Memilih model DALL-E 3...");
-        await page.click('#model_type_wrapper');
-        await page.waitForSelector('#m_opts_drop[aria-expanded="true"]');
-        await page.click('#m_opts_dalle');
+    // --- Model Selection Logic (Updated for New UI) ---
+    console.log(`[*] Mengatur model ke: ${model}...`);
+    try {
+        // Ensure page is ready
+        await page.waitForSelector('#create_btn_c', { timeout: 15000 });
+
+        // 1. Buka dropdown model
+        const triggerSelector = '#model_type_wrapper';
+        await page.waitForSelector(triggerSelector, { timeout: 15000 });
+
+        // Gunakan evaluate untuk klik trigger
+        await page.evaluate((sel) => {
+            const el = document.querySelector(sel);
+            if (el) el.click();
+        }, triggerSelector);
+
+        // 2. Tunggu opsi muncul
+        const dropSelector = '#m_opts_drop';
+        await page.waitForSelector(dropSelector, { visible: true, timeout: 5000 });
+
+        // 3. Tentukan selector opsi berdasarkan model
+        let modelOptionSelector = '';
+        // Note: 'm' was already calculated at the top of the function
+
+        if (m.includes('dalle')) {
+            modelOptionSelector = '#m_opts_dalle';
+        } else if (m.includes('mai') || m.includes('image')) { // Matches mai-image-1, maiimage1
+            modelOptionSelector = '#m_opts_maiimage1';
+        } else if (m.includes('gpt')) { // Matches gpt-4o, gpt4o
+            modelOptionSelector = '#m_opts_gpt4o';
+        }
+
+        if (modelOptionSelector) {
+            console.log(`[*] Klik opsi model: ${modelOptionSelector}`);
+            // Pastikan elemen ada sebelum diklik
+            await page.waitForSelector(modelOptionSelector, { visible: true, timeout: 5000 });
+
+            // Gunakan evaluate untuk klik lebih reliable
+            await page.evaluate((sel) => {
+                const el = document.querySelector(sel);
+                if (el) el.click();
+            }, modelOptionSelector);
+        } else {
+            console.warn(`[!] Model '${model}' tidak dikenali. Menggunakan default.`);
+        }
+
+        // Tunggu sebentar agar UI update (dropdown menutup)
+        await new Promise(r => setTimeout(r, 1000));
+
+        // Verifikasi model yang terpilih (cek text di dalam wrapper)
+        const currentModel = await page.evaluate(() => {
+            const el = document.querySelector('.model_disname');
+            return el ? el.innerText.trim() : "Unknown";
+        });
+        console.log(`[*] Model terpilih di UI sekarang: '${currentModel}'`);
+
+    } catch (err) {
+        console.error(`[!] Gagal memilih model: ${err.message}`);
+        // Coba fallback ke UI lama jika selector baru tidak ditemukan
+        try {
+             console.log("[*] Mencoba selector UI lama (#gicopt)...");
+             // ... Code fallback bisa ditambahkan di sini, tapi user minta spesifik referensi baru.
+             // Untuk sekarang biarkan error message saja.
+        } catch (e) {}
     }
+    // ---------------------------------------
 
     console.log("[*] Mengetik prompt...");
     await page.type('#gi_form_q', prompt, { delay: 100 });
@@ -96,14 +162,20 @@ async function createImages(prompt, model, aspect, quantity) {
 
     let finalHtml = "";
     try {
+        // Set timeout berdasarkan model
+        // GPT-4o bisa memakan waktu 3-5 menit, jadi kita set 6 menit (360000ms) untuk aman
+        const isGpt = m.includes('gpt');
+        const timeoutVal = isGpt ? 360000 : 120000;
+        console.log(`[*] Menunggu hasil dengan timeout ${timeoutVal / 1000} detik...`);
+
         console.log("[*] Menunggu selector '#gir_async' muncul...");
-        await page.waitForSelector('#gir_async', { timeout: 120000 });
+        await page.waitForSelector('#gir_async', { timeout: timeoutVal });
 
         console.log("[*] Menunggu gambar di dalam '#gir_async'...");
         await page.waitForFunction(() => {
             const container = document.querySelector('#gir_async');
             return container && container.querySelectorAll('img.mimg').length >= 1;
-        }, { timeout: 120000 });
+        }, { timeout: timeoutVal });
 
         finalHtml = await page.content();
     } catch (e) {
@@ -128,7 +200,11 @@ async function createImages(prompt, model, aspect, quantity) {
                     if (mData && mData.CustomData) {
                         const customData = JSON.parse(mData.CustomData);
                         if (customData && customData.MediaUrl) {
-                            const cleanUrl = customData.MediaUrl.split('?')[0];
+                            let cleanUrl = customData.MediaUrl.split('?')[0];
+                            // Ensure URL is absolute
+                            if (cleanUrl.startsWith('/')) {
+                                cleanUrl = new URL(cleanUrl, 'https://www.bing.com').href;
+                            }
                             urls.add(cleanUrl);
                         }
                     }
@@ -152,7 +228,7 @@ async function createImages(prompt, model, aspect, quantity) {
 
 async function run() {
     try {
-        const urls = await createImages(PROMPT, MODEL, ASPECT_RATIO, QUANTITY);
+        const urls = await createImages(PROMPT, MODEL, ASPECT_RATIO);
         console.log(`\n[*] Ditemukan ${urls.length} gambar:`);
         urls.forEach(url => console.log(` -> ${url}`));
 
