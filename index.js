@@ -168,14 +168,49 @@ async function createImages(prompt, model, aspect) {
         const timeoutVal = isGpt ? 360000 : 120000;
         console.log(`[*] Menunggu hasil dengan timeout ${timeoutVal / 1000} detik...`);
 
-        console.log("[*] Menunggu selector '#gir_async' muncul...");
-        await page.waitForSelector('#gir_async', { timeout: timeoutVal });
+        const startTime = Date.now();
+        let found = false;
+        while (Date.now() - startTime < timeoutVal) {
+            // 1. Cek apakah hasil sudah muncul
+            const success = await page.evaluate(() => {
+                const container = document.querySelector('#gir_async');
+                return container && container.querySelectorAll('img.mimg').length >= 1;
+            });
 
-        console.log("[*] Menunggu gambar di dalam '#gir_async'...");
-        await page.waitForFunction(() => {
-            const container = document.querySelector('#gir_async');
-            return container && container.querySelectorAll('img.mimg').length >= 1;
-        }, { timeout: timeoutVal });
+            if (success) {
+                console.log("[*] Gambar ditemukan!");
+                found = true;
+                break;
+            }
+
+            // 2. Cek apakah ada popup "Terima kasih telah menunggu" (#gilen_c)
+            const needsReload = await page.evaluate(() => {
+                const popup = document.querySelector('#gilen_c');
+                if (popup) {
+                    const style = window.getComputedStyle(popup);
+                    if (style.display !== 'none' && style.visibility !== 'hidden') {
+                        return true;
+                    }
+                    if (popup.classList.contains('show_n')) return true;
+                }
+                return false;
+            });
+
+            if (needsReload) {
+                console.log("[!] Terdeteksi popup 'Terima kasih telah menunggu'. Melakukan reload halaman...");
+                await page.reload({ waitUntil: 'networkidle0' });
+                // Tunggu sebentar setelah reload sebelum cek lagi
+                await new Promise(r => setTimeout(r, 5000));
+                continue;
+            }
+
+            // 3. Tunggu sebentar sebelum cek lagi
+            await new Promise(r => setTimeout(r, 2000));
+        }
+
+        if (!found) {
+            throw new Error("Timeout menunggu gambar atau gambar tidak ditemukan.");
+        }
 
         finalHtml = await page.content();
     } catch (e) {
