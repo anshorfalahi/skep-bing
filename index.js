@@ -183,21 +183,29 @@ async function createImages(prompt, model, aspect) {
                 break;
             }
 
-            // 2. Cek apakah ada popup "Terima kasih telah menunggu" (#gilen_c)
-            const needsReload = await page.evaluate(() => {
+            // 2. Cek apakah ada popup "Terima kasih telah menunggu" (#gilen_c) atau pesan "Please wait"
+            const reloadReason = await page.evaluate(() => {
+                // Cek popup #gilen_c
                 const popup = document.querySelector('#gilen_c');
                 if (popup) {
                     const style = window.getComputedStyle(popup);
-                    if (style.display !== 'none' && style.visibility !== 'hidden') {
-                        return true;
+                    if ((style.display !== 'none' && style.visibility !== 'hidden') || popup.classList.contains('show_n')) {
+                        return "popup 'Terima kasih telah menunggu'";
                     }
-                    if (popup.classList.contains('show_n')) return true;
                 }
-                return false;
+
+                // Cek teks "Please wait" atau "Harap tunggu" di body
+                const bodyText = document.body.innerText;
+                if (bodyText.includes("Please wait. Your images are currently in progress") ||
+                    bodyText.includes("Harap tunggu. Gambar Anda saat ini sedang dalam proses")) {
+                    return "pesan 'Please wait/Harap tunggu'";
+                }
+
+                return null;
             });
 
-            if (needsReload) {
-                console.log("[!] Terdeteksi popup 'Terima kasih telah menunggu'. Melakukan reload halaman...");
+            if (reloadReason) {
+                console.log(`[!] Terdeteksi ${reloadReason}. Melakukan reload halaman...`);
                 await page.reload({ waitUntil: 'networkidle0' });
                 // Tunggu sebentar setelah reload sebelum cek lagi
                 await new Promise(r => setTimeout(r, 5000));
