@@ -168,14 +168,57 @@ async function createImages(prompt, model, aspect) {
         const timeoutVal = isGpt ? 360000 : 120000;
         console.log(`[*] Menunggu hasil dengan timeout ${timeoutVal / 1000} detik...`);
 
-        console.log("[*] Menunggu selector '#gir_async' muncul...");
-        await page.waitForSelector('#gir_async', { timeout: timeoutVal });
+        const startTime = Date.now();
+        let found = false;
+        while (Date.now() - startTime < timeoutVal) {
+            // 1. Cek apakah hasil sudah muncul
+            const success = await page.evaluate(() => {
+                const container = document.querySelector('#gir_async');
+                return container && container.querySelectorAll('img.mimg').length >= 1;
+            });
 
-        console.log("[*] Menunggu gambar di dalam '#gir_async'...");
-        await page.waitForFunction(() => {
-            const container = document.querySelector('#gir_async');
-            return container && container.querySelectorAll('img.mimg').length >= 1;
-        }, { timeout: timeoutVal });
+            if (success) {
+                console.log("[*] Gambar ditemukan!");
+                found = true;
+                break;
+            }
+
+            // 2. Cek apakah ada popup "Terima kasih telah menunggu" (#gilen_c) atau pesan "Please wait"
+            const reloadReason = await page.evaluate(() => {
+                // Cek popup #gilen_c
+                const popup = document.querySelector('#gilen_c');
+                if (popup) {
+                    const style = window.getComputedStyle(popup);
+                    if ((style.display !== 'none' && style.visibility !== 'hidden') || popup.classList.contains('show_n')) {
+                        return "popup 'Terima kasih telah menunggu'";
+                    }
+                }
+
+                // Cek teks "Please wait" atau "Harap tunggu" di body
+                const bodyText = document.body.innerText;
+                if (bodyText.includes("Please wait. Your images are currently in progress") ||
+                    bodyText.includes("Harap tunggu. Gambar Anda saat ini sedang dalam proses")) {
+                    return "pesan 'Please wait/Harap tunggu'";
+                }
+
+                return null;
+            });
+
+            if (reloadReason) {
+                console.log(`[!] Terdeteksi ${reloadReason}. Melakukan reload halaman...`);
+                await page.reload({ waitUntil: 'networkidle0' });
+                // Tunggu sebentar setelah reload sebelum cek lagi
+                await new Promise(r => setTimeout(r, 5000));
+                continue;
+            }
+
+            // 3. Tunggu sebentar sebelum cek lagi
+            await new Promise(r => setTimeout(r, 2000));
+        }
+
+        if (!found) {
+            throw new Error("Timeout menunggu gambar atau gambar tidak ditemukan.");
+        }
 
         finalHtml = await page.content();
     } catch (e) {
